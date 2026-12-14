@@ -1,3 +1,5 @@
+"""Endpoints for receipts (Kassenbons): upload with OCR, review, confirm and delete."""
+
 import logging
 from datetime import date
 from typing import Annotated
@@ -32,6 +34,12 @@ def list_receipts(db: DbSession):
     """List all receipts, newest purchase date first.
 
     Receipts without a date come first, so they are easy to find and fix.
+
+    Args:
+        db: Database session.
+
+    Returns:
+        All receipts, confirmed or not.
     """
     return db.scalars(
         select(Receipt).order_by(Receipt.purchase_date.desc().nulls_first(), Receipt.id.desc())
@@ -54,6 +62,19 @@ def upload_receipt(
 
     The new receipt is not confirmed yet: the user checks the values and confirms
     them with PATCH.
+
+    Args:
+        file: The uploaded image (JPEG, PNG or WebP, max. 10 MB).
+        db: Database session.
+        settings: App settings, e.g. the upload folder and size limit.
+        extract_text: The OCR engine that reads text from the image.
+
+    Returns:
+        The new, unconfirmed receipt with the values OCR found.
+
+    Raises:
+        HTTPException: 413 if the file is larger than 10 MB, 422 if it is not a
+            valid JPEG, PNG or WebP image.
     """
     data = file.file.read(settings.max_upload_bytes + 1)
     if len(data) > settings.max_upload_bytes:
@@ -89,7 +110,18 @@ def upload_receipt(
 
 @router.get("/{receipt_id}", response_model=ReceiptRead)
 def get_receipt(receipt_id: int, db: DbSession):
-    """Get one receipt by its id. Returns 404 if it does not exist."""
+    """Get one receipt by its id.
+
+    Args:
+        receipt_id: Id of the receipt.
+        db: Database session.
+
+    Returns:
+        The receipt.
+
+    Raises:
+        HTTPException: 404 if the receipt does not exist.
+    """
     return _get_receipt(db, receipt_id)
 
 
@@ -99,7 +131,19 @@ def get_receipt_image(
     db: DbSession,
     settings: SettingsDep,
 ):
-    """Get the stored receipt image as JPEG. Returns 404 if the receipt or image is missing."""
+    """Get the stored image of a receipt.
+
+    Args:
+        receipt_id: Id of the receipt.
+        db: Database session.
+        settings: App settings, used to find the upload folder.
+
+    Returns:
+        The image as a JPEG file.
+
+    Raises:
+        HTTPException: 404 if the receipt or its image file does not exist.
+    """
     receipt = _get_receipt(db, receipt_id)
     path = settings.upload_dir / receipt.image_filename
     if not path.is_file():
@@ -111,8 +155,19 @@ def get_receipt_image(
 def update_receipt(receipt_id: int, payload: ReceiptUpdate, db: DbSession):
     """Change some fields of a receipt, or confirm it.
 
-    Only the fields you send are changed. A receipt can only be confirmed if it has
-    a total and a date; otherwise the request fails with 422.
+    Only the fields you send are changed.
+
+    Args:
+        receipt_id: Id of the receipt.
+        payload: The fields to change.
+        db: Database session.
+
+    Returns:
+        The updated receipt.
+
+    Raises:
+        HTTPException: 404 if the receipt does not exist, 422 if it should be
+            confirmed but has no total or no date.
     """
     receipt = _get_receipt(db, receipt_id)
     for field, value in payload.model_dump(exclude_unset=True).items():
@@ -133,7 +188,19 @@ def delete_receipt(
     db: DbSession,
     settings: SettingsDep,
 ):
-    """Delete a receipt and its stored image."""
+    """Delete a receipt and its stored image.
+
+    Args:
+        receipt_id: Id of the receipt.
+        db: Database session.
+        settings: App settings, used to find the upload folder.
+
+    Returns:
+        An empty response with status 204.
+
+    Raises:
+        HTTPException: 404 if the receipt does not exist.
+    """
     receipt = _get_receipt(db, receipt_id)
     (settings.upload_dir / receipt.image_filename).unlink(missing_ok=True)
     db.delete(receipt)

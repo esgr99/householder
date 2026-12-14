@@ -1,3 +1,5 @@
+"""Endpoint for the spending report (Ausgaben)."""
+
 from fastapi import APIRouter
 from sqlalchemy import select
 
@@ -13,7 +15,15 @@ router = APIRouter(prefix="/spending", tags=["Ausgaben"])
 def spending_report(db: DbSession, period: Period = "month"):
     """Show how much was spent per week, month or year, newest first.
 
-    Only confirmed receipts with a total and a date count. Weeks start on Monday.
+    Only confirmed receipts with a total and a date count.
+
+    Args:
+        db: Database session.
+        period: How to group the spending: "week" (starting Monday), "month" or
+            "year". Default is "month".
+
+    Returns:
+        One total per week, month or year that has spending, newest first.
     """
     rows = db.execute(
         select(Receipt.purchase_date, Receipt.total_amount).where(
