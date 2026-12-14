@@ -1,0 +1,49 @@
+# Local development stack: docker compose up --build
+# Credentials here are for local development only. Ports are bound to 127.0.0.1,
+# so nothing is reachable from other machines on the network.
+services:
+  db:
+    # Postgres with the pgvector extension, needed later for embeddings.
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: householder
+      POSTGRES_PASSWORD: householder
+      POSTGRES_DB: householder
+    volumes:
+      - pgdata:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U householder"]
+      interval: 2s
+      retries: 15
+
+  backend:
+    build: ./backend
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    environment:
+      DATABASE_URL: postgresql+psycopg://householder:householder@db:5432/householder
+    volumes:
+      - ./backend:/app
+      - uploads:/data/uploads
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  uploads:
