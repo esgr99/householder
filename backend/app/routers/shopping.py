@@ -18,11 +18,13 @@ def _get_item(db: Session, item_id: int) -> ShoppingItem:
 
 @router.get("", response_model=list[ShoppingItemRead])
 def list_items(db: DbSession):
+    """List all items on the shopping list, checked or not, in the order they were added."""
     return db.scalars(select(ShoppingItem).order_by(ShoppingItem.id)).all()
 
 
 @router.post("", response_model=ShoppingItemRead, status_code=status.HTTP_201_CREATED)
 def create_item(payload: ShoppingItemCreate, db: DbSession):
+    """Add an item to the shopping list. Spaces at the start and end are removed."""
     item = ShoppingItem(name=payload.name.strip(), quantity=payload.quantity.strip())
     db.add(item)
     db.commit()
@@ -32,6 +34,10 @@ def create_item(payload: ShoppingItemCreate, db: DbSession):
 
 @router.patch("/{item_id}", response_model=ShoppingItemRead)
 def update_item(item_id: int, payload: ShoppingItemUpdate, db: DbSession):
+    """Change an item: rename it, change the quantity, or check / uncheck it.
+
+    Only the fields you send are changed. Returns 404 if the item does not exist.
+    """
     item = _get_item(db, item_id)
     for field, value in payload.model_dump(exclude_unset=True).items():
         if value is None:
@@ -44,6 +50,7 @@ def update_item(item_id: int, payload: ShoppingItemUpdate, db: DbSession):
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_item(item_id: int, db: DbSession):
+    """Delete one item. Returns 404 if it does not exist."""
     db.delete(_get_item(db, item_id))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -51,7 +58,10 @@ def delete_item(item_id: int, db: DbSession):
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 def clear_list(db: DbSession):
-    """Remove every item, checked or not ("Alle löschen")."""
+    """Delete every item on the list, checked or not ("Alle löschen").
+
+    The app asks the user to confirm before it calls this.
+    """
     db.execute(delete(ShoppingItem))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

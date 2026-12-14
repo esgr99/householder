@@ -29,6 +29,10 @@ def _get_receipt(db: Session, receipt_id: int) -> Receipt:
 
 @router.get("", response_model=list[ReceiptRead])
 def list_receipts(db: DbSession):
+    """List all receipts, newest purchase date first.
+
+    Receipts without a date come first, so they are easy to find and fix.
+    """
     return db.scalars(
         select(Receipt).order_by(Receipt.purchase_date.desc().nulls_first(), Receipt.id.desc())
     ).all()
@@ -42,9 +46,14 @@ def upload_receipt(
     settings: SettingsDep,
     extract_text: TextExtractorDep,
 ):
-    """Store a receipt photo and pre-fill store, total and date via OCR.
+    """Upload a receipt photo and read store, total and date from it with OCR.
 
-    The result is unconfirmed: the user checks the values and confirms with PATCH.
+    Accepts JPEG, PNG or WebP up to 10 MB. The image is saved as a new JPEG without
+    metadata. If OCR finds no date, today is used. If OCR fails, the upload still
+    works and the fields stay empty.
+
+    The new receipt is not confirmed yet: the user checks the values and confirms
+    them with PATCH.
     """
     data = file.file.read(settings.max_upload_bytes + 1)
     if len(data) > settings.max_upload_bytes:
@@ -80,6 +89,7 @@ def upload_receipt(
 
 @router.get("/{receipt_id}", response_model=ReceiptRead)
 def get_receipt(receipt_id: int, db: DbSession):
+    """Get one receipt by its id. Returns 404 if it does not exist."""
     return _get_receipt(db, receipt_id)
 
 
@@ -89,6 +99,7 @@ def get_receipt_image(
     db: DbSession,
     settings: SettingsDep,
 ):
+    """Get the stored receipt image as JPEG. Returns 404 if the receipt or image is missing."""
     receipt = _get_receipt(db, receipt_id)
     path = settings.upload_dir / receipt.image_filename
     if not path.is_file():
@@ -98,6 +109,11 @@ def get_receipt_image(
 
 @router.patch("/{receipt_id}", response_model=ReceiptRead)
 def update_receipt(receipt_id: int, payload: ReceiptUpdate, db: DbSession):
+    """Change some fields of a receipt, or confirm it.
+
+    Only the fields you send are changed. A receipt can only be confirmed if it has
+    a total and a date; otherwise the request fails with 422.
+    """
     receipt = _get_receipt(db, receipt_id)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(receipt, field, value)
@@ -117,6 +133,7 @@ def delete_receipt(
     db: DbSession,
     settings: SettingsDep,
 ):
+    """Delete a receipt and its stored image."""
     receipt = _get_receipt(db, receipt_id)
     (settings.upload_dir / receipt.image_filename).unlink(missing_ok=True)
     db.delete(receipt)

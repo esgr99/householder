@@ -11,7 +11,10 @@ router = APIRouter(prefix="/spending", tags=["Ausgaben"])
 
 @router.get("", response_model=SpendingReport)
 def spending_report(db: DbSession, period: Period = "month"):
-    """Total spending per week, month or year, newest first. Only confirmed receipts count."""
+    """Show how much was spent per week, month or year, newest first.
+
+    Only confirmed receipts with a total and a date count. Weeks start on Monday.
+    """
     rows = db.execute(
         select(Receipt.purchase_date, Receipt.total_amount).where(
             Receipt.confirmed.is_(True),
